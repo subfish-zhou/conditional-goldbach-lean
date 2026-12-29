@@ -378,3 +378,123 @@ theorem lemma_3_1 (φ : ℝ → ℝ) (hφ : IsWeight φ) :
   linarith
 
 end ConditionalGoldbach
+
+/-!
+# The odd character moment of the prime indicator
+
+The projection counts both orders of every *distinct* prime pair. Its support
+consists of units, so a prime midpoint has to be restored separately.
+-/
+
+@[expose] public section
+
+open Finset
+namespace ConditionalGoldbach.PrimeProjection
+
+/-- A representation is indexed by its first prime, including a possible midpoint. -/
+def pairs (N : ℕ) : Finset ℕ :=
+  (range (N + 1)).filter fun p => p.Prime ∧ (N - p).Prime
+
+def distinctPairs (N : ℕ) : Finset ℕ :=
+  (pairs N).filter fun p => p ≠ N - p
+
+def diagonal (N : ℕ) : ℕ :=
+  ((range (N + 1)).filter fun p => p.Prime ∧ p < N ∧ Nat.Coprime p N).card
+
+noncomputable def indicator (N p : ℕ) : ℝ :=
+  if p.Prime ∧ p < N then 1 else 0
+
+noncomputable def moment (N : ℕ) [NeZero N] : ℝ :=
+  2 / (N.totient : ℝ) * ∑ χ ∈ oddCharacters N,
+    ‖∑ p ∈ range (N + 1), (indicator N p : ℂ) * χ p‖ ^ 2
+
+private theorem unit_iff {p q : ℕ} (hp : p.Prime) (hq : q.Prime) :
+    Nat.Coprime (p * q) (p + q) ↔ p ≠ q := by
+  rw [Nat.coprime_mul_iff_left, Nat.coprime_self_add_right, Nat.coprime_add_self_right,
+    Nat.coprime_comm (n := q), and_self, Nat.coprime_primes hp hq]
+
+/-- Exact count with the midpoint excluded. No smooth weight or prime powers occur. -/
+theorem deficit_eq_card (N : ℕ) [NeZero N] (he : Even N) (h4 : 4 ≤ N) :
+    (diagonal N : ℝ) - moment N = ((distinctPairs N).card : ℝ) := by
+  have hd : (∑ p ∈ range (N + 1),
+      if Nat.Coprime p N then indicator N p ^ 2 else 0) = (diagonal N : ℝ) := by
+    unfold diagonal
+    rw [← sum_boole]
+    apply sum_congr rfl
+    intro p _
+    by_cases hp : p.Prime <;> by_cases h : p < N <;> by_cases hc : Nat.Coprime p N <;>
+      simp [indicator, hp, h, hc]
+  unfold moment
+  rw [finite_odd_projection N he h4 (indicator N) (by simp [indicator, Nat.not_prime_zero]) (by simp [indicator]),
+    hd, sub_sub_cancel]
+  unfold distinctPairs pairs
+  rw [← sum_boole, sum_filter]
+  apply sum_congr rfl
+  intro p hp
+  have hle := Nat.le_of_lt_succ (mem_range.mp hp)
+  by_cases h : p.Prime
+  · by_cases h' : (N - p).Prime
+    · have hpos := h.pos
+      have hpos' := h'.pos
+      have hc : Nat.Coprime (p * (N - p)) N ↔ p ≠ N - p := by
+        simpa only [Nat.add_sub_of_le hle] using unit_iff h h'
+      simp [indicator, h, h', hpos, show p < N by omega, show N - p < N by omega, hc]
+    · simp [indicator, h']
+  · simp [indicator, h]
+
+theorem card_pairs (N : ℕ) (he : Even N) :
+    (pairs N).card = (distinctPairs N).card + if (N / 2).Prime then 1 else 0 := by
+  have heq : (pairs N).filter (fun p => ¬ p ≠ N - p) =
+      if (N / 2).Prime then {N / 2} else ∅ := by
+    ext p
+    have hn := Nat.two_mul_div_two_of_even he
+    by_cases h : p = N / 2
+    · subst p
+      have hs : N - N / 2 = N / 2 := by omega
+      by_cases hp : (N / 2).Prime <;>
+        simp [pairs, hp, hs, show N / 2 < N + 1 by omega]
+    · have hne : p ≠ N - p := by omega
+      by_cases hp : (N / 2).Prime <;> simp [hp, h, hne]
+  have h := card_filter_add_card_filter_not (s := pairs N) (fun p => p ≠ N - p)
+  rw [heq] at h
+  simpa [distinctPairs, apply_ite Finset.card] using h.symm
+
+/-- The exact ordered count on the full interval [0,N]. -/
+theorem count_eq (N : ℕ) [NeZero N] (he : Even N) (h4 : 4 ≤ N) :
+    ((pairs N).card : ℝ) =
+      (diagonal N : ℝ) - moment N + if (N / 2).Prime then 1 else 0 := by
+  rw [deficit_eq_card N he h4, card_pairs N he]
+  split <;> simp
+
+/-- Reflection gives a gap of at least two as soon as the gap is positive. -/
+theorem deficit_ge_two (N : ℕ) [NeZero N] (he : Even N) (h4 : 4 ≤ N)
+    (hlt : moment N < diagonal N) : 2 ≤ (diagonal N : ℝ) - moment N := by
+  rw [deficit_eq_card N he h4]
+  have h := sub_pos.mpr hlt
+  rw [deficit_eq_card N he h4] at h
+  obtain ⟨p, hp⟩ := card_pos.mp (show 0 < (distinctPairs N).card by exact_mod_cast h)
+  obtain ⟨hmem, hne⟩ := mem_filter.mp hp
+  obtain ⟨hle, hprime, hother⟩ := mem_filter.mp hmem
+  have hpp := Nat.le_of_lt_succ (mem_range.mp hle)
+  have hq : N - p ∈ distinctPairs N := by
+    simp [distinctPairs, pairs, Nat.sub_sub_self hpp, hprime, hother, Ne.symm hne,
+      show N - p < N + 1 by omega]
+  have ht : 2 ≤ (distinctPairs N).card := one_lt_card.mpr ⟨p, hp, N - p, hq, hne⟩
+  exact_mod_cast ht
+
+/-- The midpoint case is essential for 4 and 6. -/
+theorem goldbach_iff (N : ℕ) [NeZero N] (he : Even N) (h4 : 4 ≤ N) :
+    (∃ p q : ℕ, p.Prime ∧ q.Prime ∧ p + q = N) ↔
+      (N / 2).Prime ∨ moment N < (diagonal N : ℝ) := by
+  have hc : (∃ p q : ℕ, p.Prime ∧ q.Prime ∧ p + q = N) ↔ 0 < (pairs N).card := by
+    rw [card_pos]
+    constructor
+    · rintro ⟨p, q, hp, hq, rfl⟩
+      exact ⟨p, by simp [pairs, hp, hq]⟩
+    · rintro ⟨p, hm⟩
+      obtain ⟨hle, hp, hq⟩ := mem_filter.mp hm
+      exact ⟨p, N - p, hp, hq, Nat.add_sub_of_le (Nat.le_of_lt_succ (mem_range.mp hle))⟩
+  rw [hc, card_pairs N he, ← sub_pos (a := (diagonal N : ℝ)) (b := moment N), deficit_eq_card N he h4]
+  by_cases h : (N / 2).Prime <;> simp [h]
+
+end ConditionalGoldbach.PrimeProjection
